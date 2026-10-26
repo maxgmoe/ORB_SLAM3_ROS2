@@ -61,8 +61,8 @@ StereoInertialNode::StereoInertialNode(ORB_SLAM3::System *SLAM, const string &st
     }
 
     subImu_ = this->create_subscription<ImuMsg>("/imu/data", 1000, std::bind(&StereoInertialNode::GrabImu, this, _1));
-    subImgLeft_ = this->create_subscription<ImageMsg>("/camera_left/image_color", 100, std::bind(&StereoInertialNode::GrabImageLeft, this, _1));
-    subImgRight_ = this->create_subscription<ImageMsg>("/camera_right/image_color", 100, std::bind(&StereoInertialNode::GrabImageRight, this, _1));
+    subImgLeft_ = this->create_subscription<ImageMsg>("/camera_left/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageLeft, this, _1));
+    subImgRight_ = this->create_subscription<ImageMsg>("/camera_right/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageRight, this, _1));
 
     syncThread_ = new std::thread(&StereoInertialNode::SyncWithImu, this);
 }
@@ -98,7 +98,7 @@ void StereoInertialNode::GrabImageLeft(const ImageMsg::SharedPtr msgLeft)
     imgLeftBuf_.push(msgLeft);
     nLeftCounter_++;
 
-    if (imgLeftBuf_.size() > 1)
+    if (imgLeftBuf_.size() > 5)
         imgLeftBuf_.pop();
 
     bufMutexLeft_.unlock();
@@ -111,13 +111,13 @@ void StereoInertialNode::GrabImageRight(const ImageMsg::SharedPtr msgRight)
     imgRightBuf_.push(msgRight);
     nRightCounter_++;
 
-    if (imgRightBuf_.size() > 1)
+    if (imgRightBuf_.size() > 5)
         imgRightBuf_.pop();
 
     bufMutexRight_.unlock();
 }
 
-cv::Mat StereoInertialNode::GetImage(const ImageMsg::SharedPtr msg)
+cv::Mat StereoInertialNode::GetImage(const sensor_msgs::msg::Image::SharedPtr msg)
 {
     // Copy the ros image message to cv::Mat with bgr encoding
     // this enables the custom channel weighting before converting to grayscale -> Tracking.cc
@@ -143,6 +143,17 @@ cv::Mat StereoInertialNode::GetImage(const ImageMsg::SharedPtr msg)
         std::cerr << "Error image type" << std::endl;
         return cv_ptr->image.clone();
     }
+}
+
+cv::Mat StereoInertialNode::GetImage(const sensor_msgs::msg::CompressedImage::SharedPtr msg)
+{
+    // uncomment to decode compressed jpeg images, since ORB requires pixels 
+    cv::Mat im = cv::imdecode(msg->data, cv::IMREAD_COLOR);
+
+    if (im.empty())
+        RCLCPP_ERROR(this->get_logger(), "failed to decode image (format: %s)", msg->format.c_str());
+
+    return im;
 }
 
 void StereoInertialNode::SyncWithImu()
@@ -212,7 +223,7 @@ void StereoInertialNode::SyncWithImu()
             }
             bufMutex_.unlock();
 
-            // set equalization to true for CLAHE
+            // set equalization parameter to true to perform CLAHE (old)
             // if (bClahe_)
             // {
             //     clahe_->apply(imLeft, imLeft);

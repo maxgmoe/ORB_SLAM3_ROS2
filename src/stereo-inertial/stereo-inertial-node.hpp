@@ -15,7 +15,9 @@
 #include "utility.hpp"
 
 using ImuMsg = sensor_msgs::msg::Imu;
-using ImageMsg = sensor_msgs::msg::Image;
+// using ImageMsg = sensor_msgs::msg::Image;
+using ImageMsg = sensor_msgs::msg::CompressedImage;
+
 
 class StereoInertialNode : public rclcpp::Node
 {
@@ -27,7 +29,8 @@ private:
     void GrabImu(const ImuMsg::SharedPtr msg);
     void GrabImageLeft(const ImageMsg::SharedPtr msgLeft);
     void GrabImageRight(const ImageMsg::SharedPtr msgRight);
-    cv::Mat GetImage(const ImageMsg::SharedPtr msg);
+    cv::Mat GetImage(const sensor_msgs::msg::Image::SharedPtr msg);
+    cv::Mat GetImage(const sensor_msgs::msg::CompressedImage::SharedPtr msg);
     void SyncWithImu();
 
     rclcpp::Subscription<ImuMsg>::SharedPtr   subImu_;
