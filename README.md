@@ -9,13 +9,14 @@ This repository is ROS2 wrapping to use ORB_SLAM3
 - Added functionality to process ROS2 `sensor_msgs/CompressedImage` topic
 - removed CLAHE from the ROS2 wrapper
 
+
 ## Demo Video
 [![orbslam3_ros2](https://user-images.githubusercontent.com/31432135/220839530-786b8a28-d5af-4aa5-b4ed-6234c2f4ca33.PNG)](https://www.youtube.com/watch?v=zXeXL8q72lM)
 
 ## Prerequisites
-- I have tested on below version.
-  - Ubuntu 22.04
-  - ROS2 Humble
+-  The implementation on this branch was tested on:
+  - Ubuntu 24.04
+  - ROS2 Jazzy
   - OpenCV 4.5.4
 
 - Build ORB_SLAM3
@@ -49,7 +50,7 @@ $ cd ~/colcon_ws
 $ colcon build --symlink-install --packages-select orbslam3
 ```
 
-## Troubleshootings
+## Troubleshooting
 1. If you cannot find `sophus/se3.hpp`:  
 Go to your `ORB_SLAM3_ROOT_DIR` and install sophus library.
 ```
