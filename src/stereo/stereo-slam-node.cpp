@@ -5,7 +5,7 @@
 using std::placeholders::_1;
 using std::placeholders::_2;
 
-StereoSlamNode::StereoSlamNode(ORB_SLAM3::System* pSLAM, const string &strSettingsFile, const string &strDoRectify)
+StereoSlamNode::StereoSlamNode(ORB_SLAM3::System* pSLAM, const string &strSettingsFile, const string &strDoRectify, const string &strIsCompressed)
 :   Node("ORB_SLAM3_ROS2"),
     m_SLAM(pSLAM)
 {
@@ -13,6 +13,7 @@ StereoSlamNode::StereoSlamNode(ORB_SLAM3::System* pSLAM, const string &strSettin
     //ss >> boolalpha >> doRectify;
 
     doRectify_ = std::stoi(strDoRectify);
+    isCompressed_ = std::stoi(strIsCompressed);
     // doEqual_ = std::stoi(strDoEqual);
 
     //bClahe_ = doEqual_;
@@ -55,11 +56,24 @@ StereoSlamNode::StereoSlamNode(ORB_SLAM3::System* pSLAM, const string &strSettin
         cv::initUndistortRectifyMap(K_r,D_r,R_r,P_r.rowRange(0,3).colRange(0,3),cv::Size(cols_r,rows_r),CV_32F,M1r,M2r);
     }
 
-    left_sub = std::make_shared<message_filters::Subscriber<ImageMsg> >(this, "/camera_left/image_color");
-    right_sub = std::make_shared<message_filters::Subscriber<ImageMsg> >(this, "/camera_right/image_color");
+    if(isCompressed_){
+        std::cout << "Compressed images detected..." << std::endl;
+        left_sub_compressed = std::make_shared<message_filters::Subscriber<CompressedImageMsg> >(this, "/camera_left/image_color/compressed");
+        right_sub_compressed = std::make_shared<message_filters::Subscriber<CompressedImageMsg> >(this, "/camera_right/image_color/compressed");
 
-    syncApproximate = std::make_shared<message_filters::Synchronizer<approximate_sync_policy> >(approximate_sync_policy(10), *left_sub, *right_sub);
-    syncApproximate->registerCallback(&StereoSlamNode::GrabStereo, this);
+        // builds pairs of left and right images
+        syncApproximateCompressed = std::make_shared<message_filters::Synchronizer<approximate_sync_policy_compressed> >(approximate_sync_policy_compressed(10), *left_sub_compressed, *right_sub_compressed);
+        syncApproximateCompressed->registerCallback(&StereoSlamNode::GrabStereoCompressed, this);
+    }
+    else{
+        left_sub = std::make_shared<message_filters::Subscriber<ImageMsg> >(this, "/camera_left/image_color");
+        right_sub = std::make_shared<message_filters::Subscriber<ImageMsg> >(this, "/camera_right/image_color");
+
+        syncApproximate = std::make_shared<message_filters::Synchronizer<approximate_sync_policy> >(approximate_sync_policy(10), *left_sub, *right_sub);
+        syncApproximate->registerCallback(&StereoSlamNode::GrabStereo, this);
+    }
+
+
 }
 
 StereoSlamNode::~StereoSlamNode()
@@ -106,18 +120,31 @@ void StereoSlamNode::GrabStereo(const ImageMsg::SharedPtr msgLeft, const ImageMs
     imLeft = cv_ptrLeft->image;
     imRight = cv_ptrRight->image;
 
-    // // set equalization to true for CLAHE
-    // if (bClahe_)
-    // {
-    //     clahe_->apply(imLeft, imLeft);
-    //     clahe_->apply(imRight, imRight);
-    // }
+    ProcessStereo(imLeft, imRight, t);
+}
 
+void StereoSlamNode::GrabStereoCompressed(const sensor_msgs::msg::CompressedImage::SharedPtr msgLeft, const sensor_msgs::msg::CompressedImage::SharedPtr msgRight)
+{
+    cv::Mat imLeft = cv::imdecode(cv::Mat(msgLeft->data), cv::IMREAD_COLOR);
+    cv::Mat imRight = cv::imdecode(cv::Mat(msgRight->data), cv::IMREAD_COLOR);
+
+    if (imLeft.empty() || imRight.empty()) {
+        RCLCPP_ERROR(this->get_logger(), "failed to decode image (format: %s, %s)", msgLeft->format.c_str(), msgRight->format.c_str());
+        return;
+    }
+
+    double t = Utility::StampToSec(msgLeft->header.stamp);
+
+    ProcessStereo(imLeft, imRight, t);
+}
+
+void StereoSlamNode::ProcessStereo(const cv::Mat &imLeft, const cv::Mat &imRight, const double &t)
+{
     if (doRectify_){
         cv::remap(imLeft,imLeft,M1l,M2l,cv::INTER_LINEAR);
         cv::remap(imRight,imRight,M1r,M2r,cv::INTER_LINEAR);
     }
-    
+
     m_SLAM->TrackStereo(imLeft, imRight, t);
 
     // states definition from enum in Tracking.h
@@ -125,7 +152,5 @@ void StereoSlamNode::GrabStereo(const ImageMsg::SharedPtr msgLeft, const ImageMs
     int state = m_SLAM->GetTrackingState();
     const char* name = (state >= 0 && state <= 5) ? states[state] : "SYSTEM_NOT_READY";
 
-
     RCLCPP_INFO(this->get_logger(), "frame %.3f processed, state: %s", t, name);
-
 }

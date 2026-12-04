@@ -4,7 +4,7 @@
 
 using std::placeholders::_1;
 
-StereoInertialNode::StereoInertialNode(ORB_SLAM3::System *SLAM, const string &strSettingsFile, const string &strDoRectify) :
+StereoInertialNode::StereoInertialNode(ORB_SLAM3::System *SLAM, const string &strSettingsFile, const string &strDoRectify, const string &strIsCompressed) :
     Node("ORB_SLAM3_ROS2"),
     SLAM_(SLAM)
 {
@@ -16,6 +16,7 @@ StereoInertialNode::StereoInertialNode(ORB_SLAM3::System *SLAM, const string &st
 
     doRectify_ = std::stoi(strDoRectify);
     //doEqual_ = std::stoi(strDoEqual);
+    const bool isCompressed = std::stoi(strIsCompressed);
 
     //bClahe_ = doEqual_;
     std::cout << "Rectify: " << doRectify_ << std::endl;
@@ -60,9 +61,18 @@ StereoInertialNode::StereoInertialNode(ORB_SLAM3::System *SLAM, const string &st
         cv::initUndistortRectifyMap(K_r, D_r, R_r, P_r.rowRange(0, 3).colRange(0, 3), cv::Size(cols_r, rows_r), CV_32F, M1r_, M2r_);
     }
 
+    if(isCompressed)
+    {
+        subImgLeftCompressed_ = this->create_subscription<CompressedImageMsg>("/camera_left/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageLeftCompressed, this, _1));
+        subImgRightCompressed_ = this->create_subscription<CompressedImageMsg>("/camera_right/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageRightCompressed, this, _1));
+    }
+    else
+    {
+        subImgLeft_ = this->create_subscription<ImageMsg>("/camera_left/image_color", 100, std::bind(&StereoInertialNode::GrabImageLeft, this, _1));
+        subImgRight_ = this->create_subscription<ImageMsg>("/camera_right/image_color", 100, std::bind(&StereoInertialNode::GrabImageRight, this, _1));
+    }
+
     subImu_ = this->create_subscription<ImuMsg>("/imu/data", 1000, std::bind(&StereoInertialNode::GrabImu, this, _1));
-    subImgLeft_ = this->create_subscription<ImageMsg>("/camera_left/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageLeft, this, _1));
-    subImgRight_ = this->create_subscription<ImageMsg>("/camera_right/image_color/compressed", 100, std::bind(&StereoInertialNode::GrabImageRight, this, _1));
 
     syncThread_ = new std::thread(&StereoInertialNode::SyncWithImu, this);
 }
@@ -117,7 +127,32 @@ void StereoInertialNode::GrabImageRight(const ImageMsg::SharedPtr msgRight)
     bufMutexRight_.unlock();
 }
 
-cv::Mat StereoInertialNode::GetImage(const sensor_msgs::msg::Image::SharedPtr msg)
+void StereoInertialNode::GrabImageLeftCompressed(const CompressedImageMsg::SharedPtr msgLeft)
+{
+    try
+    {
+        // decode (jpeg/png) -> bgr8 Image, header (stamp) is preserved
+        GrabImageLeft(cv_bridge::toCvCopy(*msgLeft, "bgr8")->toImageMsg());
+    }
+    catch (cv_bridge::Exception &e)
+    {
+        RCLCPP_ERROR(this->get_logger(), "decode failed (%s), %s", msgLeft->format.c_str(), e.what());
+    }
+}
+
+void StereoInertialNode::GrabImageRightCompressed(const CompressedImageMsg::SharedPtr msgRight)
+{
+    try
+    {
+        GrabImageRight(cv_bridge::toCvCopy(*msgRight, "bgr8")->toImageMsg());
+    }
+    catch (cv_bridge::Exception &e)
+    {
+        RCLCPP_ERROR(this->get_logger(), "decode failed (%s), %s", msgRight->format.c_str(), e.what());
+    }
+}
+
+cv::Mat StereoInertialNode::GetImage(const ImageMsg::SharedPtr msg)
 {
     // Copy the ros image message to cv::Mat with bgr encoding
     // this enables the custom channel weighting before converting to grayscale -> Tracking.cc
@@ -143,17 +178,6 @@ cv::Mat StereoInertialNode::GetImage(const sensor_msgs::msg::Image::SharedPtr ms
         std::cerr << "Error image type" << std::endl;
         return cv_ptr->image.clone();
     }
-}
-
-cv::Mat StereoInertialNode::GetImage(const sensor_msgs::msg::CompressedImage::SharedPtr msg)
-{
-    // uncomment to decode compressed jpeg images, since ORB requires pixels 
-    cv::Mat im = cv::imdecode(msg->data, cv::IMREAD_COLOR);
-
-    if (im.empty())
-        RCLCPP_ERROR(this->get_logger(), "failed to decode image (format: %s)", msg->format.c_str());
-
-    return im;
 }
 
 void StereoInertialNode::SyncWithImu()
@@ -205,6 +229,9 @@ void StereoInertialNode::SyncWithImu()
             imRight = GetImage(imgRightBuf_.front());
             imgRightBuf_.pop();
             bufMutexRight_.unlock();
+
+            if (imLeft.empty() || imRight.empty())
+                continue;
 
             vector<ORB_SLAM3::IMU::Point> vImuMeas;
             bufMutex_.lock();
