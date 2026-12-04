@@ -10,10 +10,10 @@
 
 int main(int argc, char **argv)
 {
-    if(argc < 4)
+    if(argc < 5)
     {
         // use 0 and 1 as values to set rectify and equalize
-        std::cerr << "\nUsage: ros2 run orbslam stereo-inertial path_to_vocabulary path_to_settings do_rectify" << std::endl;
+        std::cerr << "\nUsage: ros2 run orbslam stereo-inertial path_to_vocabulary path_to_settings do_rectify is_compressed" << std::endl;
         rclcpp::shutdown();
         return 1;
     }
@@ -26,7 +26,7 @@ int main(int argc, char **argv)
     bool visualization = true;
     ORB_SLAM3::System pSLAM(argv[1], argv[2], ORB_SLAM3::System::IMU_STEREO, visualization);
 
-    auto node = std::make_shared<StereoInertialNode>(&pSLAM, argv[2], argv[3]);
+    auto node = std::make_shared<StereoInertialNode>(&pSLAM, argv[2], argv[3], argv[4]);
     std::cout << "============================" << std::endl;
 
     rclcpp::spin(node);

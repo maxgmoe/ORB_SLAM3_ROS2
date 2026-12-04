@@ -3,6 +3,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
+#include "sensor_msgs/msg/compressed_image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 
 #include <cv_bridge/cv_bridge.hpp>
@@ -15,27 +16,32 @@
 #include "utility.hpp"
 
 using ImuMsg = sensor_msgs::msg::Imu;
-// using ImageMsg = sensor_msgs::msg::Image;
-using ImageMsg = sensor_msgs::msg::CompressedImage;
+using ImageMsg = sensor_msgs::msg::Image;
+using CompressedImageMsg = sensor_msgs::msg::CompressedImage;
 
 
 class StereoInertialNode : public rclcpp::Node
 {
 public:
-    StereoInertialNode(ORB_SLAM3::System* pSLAM, const string &strSettingsFile, const string &strDoRectify);
+    StereoInertialNode(ORB_SLAM3::System* pSLAM, const string &strSettingsFile, const string &strDoRectify, const string &strIsCompressed);
     ~StereoInertialNode();
 
 private:
     void GrabImu(const ImuMsg::SharedPtr msg);
+
     void GrabImageLeft(const ImageMsg::SharedPtr msgLeft);
     void GrabImageRight(const ImageMsg::SharedPtr msgRight);
-    cv::Mat GetImage(const sensor_msgs::msg::Image::SharedPtr msg);
-    cv::Mat GetImage(const sensor_msgs::msg::CompressedImage::SharedPtr msg);
+    void GrabImageLeftCompressed(const CompressedImageMsg::SharedPtr msgLeft);
+    void GrabImageRightCompressed(const CompressedImageMsg::SharedPtr msgRight);
+
+    cv::Mat GetImage(const ImageMsg::SharedPtr msg);
     void SyncWithImu();
 
     rclcpp::Subscription<ImuMsg>::SharedPtr   subImu_;
     rclcpp::Subscription<ImageMsg>::SharedPtr subImgLeft_;
     rclcpp::Subscription<ImageMsg>::SharedPtr subImgRight_;
+    rclcpp::Subscription<CompressedImageMsg>::SharedPtr subImgLeftCompressed_;
+    rclcpp::Subscription<CompressedImageMsg>::SharedPtr subImgRightCompressed_;
 
     ORB_SLAM3::System *SLAM_;
     std::thread *syncThread_;
